@@ -220,32 +220,100 @@ router.post("/schedule/generate", async (req, res): Promise<void> => {
     dutyDays.splice(0, dutyDays.length, ...dutyDays.filter((d) => !existingSet.has(d)));
   }
 
-  // Get current burden scores for fair rotation
+  // Build initial burden scores from ALL historical assignments (not just this month)
   const burdenMap: Record<number, number> = {};
+  const lastAssignedDate: Record<number, string | null> = {};
   for (const m of members) {
-    const existing = await db.select().from(assignmentsTable).where(eq(assignmentsTable.memberId, m.id));
-    const fridays = existing.filter((a) => a.dayType === "friday").length;
-    const saturdays = existing.filter((a) => a.dayType === "saturday").length;
-    const holidays = existing.filter((a) => a.dayType === "holiday").length;
-    burdenMap[m.id] = fridays * 1.5 + saturdays + holidays * 1.2;
+    burdenMap[m.id] = 0;
+    lastAssignedDate[m.id] = null;
+  }
+
+  const allExisting = await db
+    .select()
+    .from(assignmentsTable)
+    .where(inArray(assignmentsTable.memberId, members.map((m) => m.id)))
+    .orderBy(assignmentsTable.date);
+
+  for (const a of allExisting) {
+    const w = a.dayType === "friday" ? 1.5 : a.dayType === "holiday" ? 1.2 : 1.0;
+    burdenMap[a.memberId] = (burdenMap[a.memberId] ?? 0) + w;
+    // Track latest assigned date per member (for adjacency check)
+    if (!lastAssignedDate[a.memberId] || a.date > lastAssignedDate[a.memberId]!) {
+      lastAssignedDate[a.memberId] = a.date;
+    }
+  }
+
+  // Hard cap: no member can receive more than ceil(slots / members) + 1 shifts in this run
+  const slotsToFill = dutyDays.length;
+  const hardCap = Math.ceil(slotsToFill / members.length) + 1;
+  const assignedThisRun: Record<number, number> = {};
+  for (const m of members) assignedThisRun[m.id] = 0;
+
+  // Helper: calendar days between two YYYY-MM-DD strings
+  function daysBetween(a: string, b: string): number {
+    const ta = new Date(a + "T12:00:00Z").getTime();
+    const tb = new Date(b + "T12:00:00Z").getTime();
+    return Math.round(Math.abs(ta - tb) / 86_400_000);
   }
 
   const newAssignments: typeof assignmentsTable.$inferInsert[] = [];
 
   for (const dateStr of dutyDays) {
-    const isHoliday = holidayDates.has(dateStr);
-    const dayType: "friday" | "saturday" | "holiday" = isHoliday
+    const isHolidayDay = holidayDates.has(dateStr);
+    const dayType: "friday" | "saturday" | "holiday" = isHolidayDay
       ? "holiday"
       : isFriday(dateStr)
       ? "friday"
       : "saturday";
+    const weight = dayType === "friday" ? 1.5 : dayType === "holiday" ? 1.2 : 1.0;
 
-    // Pick member with lowest burden
-    const sorted = [...members].sort((a, b) => (burdenMap[a.id] ?? 0) - (burdenMap[b.id] ?? 0));
-    const chosen = sorted[0];
+    // Score each eligible member (lower = preferred)
+    const scored = members
+      .filter((m) => (assignedThisRun[m.id] ?? 0) < hardCap)
+      .map((m) => {
+        let score = burdenMap[m.id] ?? 0;
+        const last = lastAssignedDate[m.id];
 
-    const weight = dayType === "friday" ? 1.5 : dayType === "holiday" ? 1.2 : 1;
+        if (last) {
+          const gap = daysBetween(last, dateStr);
+          if (gap === 0) {
+            // Same day — should never happen, but block it
+            score += 99999;
+          } else if (gap === 1) {
+            // Literally adjacent days — hard block
+            score += 9999;
+          } else if (gap <= 6) {
+            // Within the same week — heavy penalty so others are strongly preferred
+            score += 10;
+          } else if (gap <= 13) {
+            // Within two weeks — mild penalty to encourage spreading
+            score += 2;
+          }
+        }
+
+        return { member: m, score };
+      });
+
+    if (scored.length === 0) {
+      // All members hit cap — fall back without cap restriction
+      members.forEach((m) => {
+        const last = lastAssignedDate[m.id];
+        let score = burdenMap[m.id] ?? 0;
+        if (last) {
+          const gap = daysBetween(last, dateStr);
+          if (gap <= 1) score += 9999;
+          else if (gap <= 6) score += 10;
+        }
+        scored.push({ member: m, score });
+      });
+    }
+
+    scored.sort((a, b) => a.score - b.score);
+    const chosen = scored[0].member;
+
     burdenMap[chosen.id] = (burdenMap[chosen.id] ?? 0) + weight;
+    lastAssignedDate[chosen.id] = dateStr;
+    assignedThisRun[chosen.id] = (assignedThisRun[chosen.id] ?? 0) + 1;
 
     newAssignments.push({
       date: dateStr,

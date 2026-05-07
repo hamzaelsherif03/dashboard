@@ -445,9 +445,10 @@ export default function Dashboard() {
                             className="w-full rounded px-1.5 py-1 flex flex-col gap-0.5"
                             style={{
                               background: color!.subtle,
-                              borderLeft: `2px solid ${color!.dot}`,
-                              border: `1px solid ${color!.border}`,
-                              borderLeftWidth: "2px",
+                              borderTop: `1px solid ${color!.border}`,
+                              borderRight: `1px solid ${color!.border}`,
+                              borderBottom: `1px solid ${color!.border}`,
+                              borderLeft: `3px solid ${color!.dot}`,
                             }}
                           >
                             <div className="flex items-center gap-1">
