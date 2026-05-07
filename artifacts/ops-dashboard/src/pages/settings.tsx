@@ -4,15 +4,14 @@ import {
   useListHolidays,
   useCreateHoliday,
   useDeleteHoliday,
-  getListHolidaysQueryKey
+  getListHolidaysQueryKey,
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { format } from "date-fns";
-import { Loader2, Plus, Trash2 } from "lucide-react";
+import { Loader2, Plus, Trash2, Sun } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { format, parseISO } from "date-fns";
 
 export default function Settings() {
   const currentYear = new Date().getFullYear();
@@ -28,7 +27,6 @@ export default function Settings() {
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newDate || !newName) return;
-
     createHoliday.mutate(
       { data: { date: newDate, name: newName } },
       {
@@ -38,9 +36,7 @@ export default function Settings() {
           queryClient.invalidateQueries({ queryKey: getListHolidaysQueryKey({ year: currentYear }) });
           toast({ title: "Holiday added" });
         },
-        onError: () => {
-          toast({ title: "Failed to add holiday", variant: "destructive" });
-        }
+        onError: () => toast({ title: "Failed to add holiday", variant: "destructive" }),
       }
     );
   };
@@ -52,91 +48,143 @@ export default function Settings() {
         onSuccess: () => {
           queryClient.invalidateQueries({ queryKey: getListHolidaysQueryKey({ year: currentYear }) });
           toast({ title: "Holiday removed" });
-        }
+        },
       }
     );
   };
 
+  // Group holidays by quarter
+  const grouped = React.useMemo(() => {
+    const quarters: Record<string, typeof holidays> = { Q1: [], Q2: [], Q3: [], Q4: [] };
+    holidays?.forEach((h) => {
+      const m = parseInt(h.date.slice(5, 7));
+      if (m <= 3) quarters.Q1!.push(h);
+      else if (m <= 6) quarters.Q2!.push(h);
+      else if (m <= 9) quarters.Q3!.push(h);
+      else quarters.Q4!.push(h);
+    });
+    return quarters;
+  }, [holidays]);
+
   return (
     <Layout>
-      <div className="flex items-center justify-between mb-6">
-        <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
+      <div className="mb-5">
+        <h1 className="text-xl font-semibold tracking-tight">Settings</h1>
+        <p className="text-xs text-muted-foreground mt-0.5">Configure government holidays for {currentYear}.</p>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <Card className="md:col-span-2 bg-card border-border">
-          <CardHeader className="border-b border-border flex flex-row items-center justify-between pb-3">
-            <CardTitle className="text-base font-medium">Holidays ({currentYear})</CardTitle>
-          </CardHeader>
-          <CardContent className="p-0">
+      <div className="flex flex-col lg:flex-row gap-5">
+        {/* Holiday list */}
+        <div className="flex-1 min-w-0">
+          <div className="rounded-xl border border-border bg-card overflow-hidden">
+            <div className="px-4 py-3 border-b border-border flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Sun className="w-3.5 h-3.5 text-yellow-500/60" />
+                <span className="text-xs font-semibold text-foreground/80 tracking-wide uppercase">
+                  Holidays {currentYear}
+                </span>
+              </div>
+              <span className="text-[11px] text-muted-foreground/50 tabular-nums">
+                {holidays?.length ?? 0} configured
+              </span>
+            </div>
+
             {isLoading ? (
-              <div className="p-8 text-center text-muted-foreground flex items-center justify-center">
-                <Loader2 className="w-4 h-4 mr-2 animate-spin" /> Loading holidays...
+              <div className="p-8 flex items-center justify-center gap-2 text-xs text-muted-foreground">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading…
+              </div>
+            ) : holidays?.length === 0 ? (
+              <div className="p-8 text-center text-xs text-muted-foreground/50">
+                No holidays configured for {currentYear}.
               </div>
             ) : (
-              <div className="divide-y divide-border">
-                {holidays?.map((holiday) => (
-                  <div key={holiday.id} className="flex items-center justify-between p-4 hover:bg-secondary/50 transition-colors">
-                    <div className="flex flex-col">
-                      <span className="font-medium text-sm text-foreground">{holiday.name}</span>
-                      <span className="text-xs text-muted-foreground">{format(new Date(holiday.date), "MMMM d, yyyy")}</span>
+              <div>
+                {Object.entries(grouped).map(([q, hs]) =>
+                  hs && hs.length > 0 ? (
+                    <div key={q}>
+                      <div className="px-4 py-2 bg-background/30 border-b border-border">
+                        <span className="text-[10px] font-semibold text-muted-foreground/50 tracking-widest uppercase">
+                          {q}
+                        </span>
+                      </div>
+                      <div className="divide-y divide-border">
+                        {hs.map((holiday) => (
+                          <div
+                            key={holiday.id}
+                            className="flex items-center gap-3 px-4 py-3 hover:bg-secondary/20 transition-colors"
+                            data-testid={`holiday-row-${holiday.id}`}
+                          >
+                            <div className="w-8 h-8 rounded-lg bg-yellow-950/30 border border-yellow-900/30 flex items-center justify-center shrink-0">
+                              <Sun className="w-3.5 h-3.5 text-yellow-500/60" />
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <div className="text-sm font-medium text-foreground leading-tight">{holiday.name}</div>
+                              <div className="text-xs text-muted-foreground/50">
+                                {format(parseISO(holiday.date), "EEEE, MMMM d")}
+                              </div>
+                            </div>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-7 w-7 text-muted-foreground/40 hover:text-destructive hover:bg-destructive/10"
+                              onClick={() => handleDelete(holiday.id)}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </Button>
+                          </div>
+                        ))}
+                      </div>
                     </div>
-                    <Button 
-                      variant="outline" 
-                      size="icon" 
-                      className="h-7 w-7 text-destructive hover:bg-destructive hover:text-destructive-foreground"
-                      onClick={() => handleDelete(holiday.id)}
-                    >
-                      <Trash2 className="w-3 h-3" />
-                    </Button>
-                  </div>
-                ))}
-                {holidays?.length === 0 && (
-                  <div className="p-8 text-center text-muted-foreground text-sm">
-                    No holidays configured for {currentYear}.
-                  </div>
+                  ) : null
                 )}
               </div>
             )}
-          </CardContent>
-        </Card>
+          </div>
+        </div>
 
-        <div>
-          <Card className="bg-card border-border sticky top-20">
-            <CardHeader className="border-b border-border">
-              <CardTitle className="text-base font-medium">Add Holiday</CardTitle>
-            </CardHeader>
-            <CardContent className="p-4">
-              <form onSubmit={handleAdd} className="flex flex-col gap-4">
-                <div className="space-y-2">
-                  <label className="text-xs font-medium text-foreground">Name</label>
-                  <Input 
-                    placeholder="New Year's Day" 
-                    value={newName} 
-                    onChange={(e) => setNewName(e.target.value)} 
-                    className="bg-background"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <label className="text-xs font-medium text-foreground">Date</label>
-                  <Input 
-                    type="date" 
-                    value={newDate} 
-                    onChange={(e) => setNewDate(e.target.value)}
-                    className="bg-background"
-                  />
-                </div>
-                <Button 
-                  type="submit" 
-                  disabled={createHoliday.isPending || !newName || !newDate}
-                  className="w-full mt-2"
-                >
-                  {createHoliday.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Plus className="w-4 h-4 mr-2" />}
-                  Add Holiday
-                </Button>
-              </form>
-            </CardContent>
-          </Card>
+        {/* Add form */}
+        <div className="w-full lg:w-[280px] shrink-0">
+          <div className="rounded-xl border border-border bg-card overflow-hidden sticky top-16">
+            <div className="px-4 py-3 border-b border-border">
+              <span className="text-xs font-semibold text-foreground/80 tracking-wide uppercase">Add Holiday</span>
+            </div>
+            <form onSubmit={handleAdd} className="p-4 flex flex-col gap-3">
+              <div>
+                <label className="text-xs font-medium text-muted-foreground block mb-1.5">Holiday name</label>
+                <Input
+                  placeholder="Independence Day"
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  className="bg-background h-8 text-sm"
+                  data-testid="input-holiday-name"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-medium text-muted-foreground block mb-1.5">Date</label>
+                <Input
+                  type="date"
+                  value={newDate}
+                  onChange={(e) => setNewDate(e.target.value)}
+                  className="bg-background h-8 text-sm"
+                  data-testid="input-holiday-date"
+                />
+              </div>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={createHoliday.isPending || !newName || !newDate}
+                className="w-full mt-1 gap-1.5"
+                data-testid="button-add-holiday"
+              >
+                {createHoliday.isPending ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Plus className="w-3.5 h-3.5" />
+                )}
+                Add Holiday
+              </Button>
+            </form>
+          </div>
         </div>
       </div>
     </Layout>
