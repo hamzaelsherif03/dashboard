@@ -1,0 +1,72 @@
+Design a modern internal operations dashboard web app for a technical support duty scheduling system.
+
+The product is used by support teams to rotate weekend and holiday coverage fairly.
+
+Core problem:
+- Fridays are heavier workload than Saturdays
+- Government holidays can move dynamically
+- Team members sometimes swap shifts
+- Team size changes over time
+- The system should visually communicate fairness and workload balance
+
+UI direction:
+- Minimal, restrained, believable enterprise SaaS UI
+- Avoid flashy AI gradients and dribbble-style overdesign
+- Dark theme
+- Calm neutral palette:
+  - background: near-black charcoal
+  - panels: slightly lighter gray-blue
+  - subtle borders only
+  - muted text hierarchy
+- Very clean spacing and typography
+- Feels like Linear, Notion, Stripe Dashboard, or Vercel
+- Focus on usability and density over decoration
+- No giant glowing effects
+- No excessive glassmorphism
+- No neon cyberpunk aesthetics
+- Looks like a real product used daily by operations teams
+
+Layout:
+- Top navigation/header
+- Main calendar view taking most of the screen
+- Right sidebar for analytics and fairness scores
+- Responsive layout
+
+Main calendar:
+- Monthly calendar grid
+- Fridays lightly tinted red
+- Saturdays lightly tinted blue
+- Government holidays lightly tinted amber
+- Each assigned day shows:
+  - assigned support person
+  - day type
+  - swap indicators if applicable
+- Compact but readable cells
+- Operational feel, not marketing feel
+
+Sidebar:
+1. Fairness scores panel
+- Team members
+- Burden score
+- Friday count
+- Saturday count
+
+2. Recent activity panel
+- Swaps
+- Holiday movements
+- Schedule regenerations
+
+Components:
+- Rounded corners but not exaggerated
+- Subtle hover states
+- Thin borders
+- Medium-density information layout
+- Clean typography hierarchy
+- Use TailwindCSS
+- Use React
+- Avoid external icon libraries unless necessary
+
+Design philosophy:
+This should look like software a real company would genuinely use internally every day, not an AI-generated concept shot.
+
+Generate production-quality frontend UI.
